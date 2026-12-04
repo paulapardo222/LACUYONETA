@@ -114,6 +114,8 @@ table[data-id="t_TARD"] th{white-space:normal;line-height:1.25;min-width:84px;ve
 .hv{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .chart{position:relative}
 .modal{position:fixed;inset:0;background:rgba(11,52,92,.55);display:none;place-items:center;z-index:70;padding:16px}.modal.on{display:grid}.mbox{background:#fff;border-radius:22px;max-width:520px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}.mbox h3{margin:0 0 8px;font-size:22px;font-weight:900;color:var(--navy)}.mbox p,.mbox li{font-size:13.5px;font-weight:600;line-height:1.55;color:var(--txt)}.mbox .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;justify-content:flex-end}
+th.grp{text-align:center;background:linear-gradient(135deg,#1c9ad6,#0a8fc4);border-bottom:1px solid rgba(255,255,255,.35);cursor:default}th.gsub{text-align:center;background:#145f84;top:38px}th.grp:last-child{border-top-right-radius:15px}
+tr.tot td{background:#eaf5fb!important;font-weight:900;color:var(--navy);border-top:2px solid var(--navy)}
 .chart svg{width:100%;height:auto;display:block}
 .flt{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .flt button{font-family:inherit;font-weight:800;font-size:11.5px;border-radius:999px;padding:6px 12px;border:2px solid transparent;cursor:pointer}
@@ -230,7 +232,12 @@ function table(id,cols,data,defSort){
   const rk=data.map((x,i)=>i+1);
   data.forEach((x,i)=>x._rk=i+1);
   const vis=cols.map((c,i)=>[c,i]).filter(([c])=>!c.hide);
-  const h=`<div class="tw"><table data-id="${id}"><thead><tr>${vis.map(([c,i])=>`<th class="${c.t&&c.t!=='txt'?'n':''}" data-c="${i}">${c.h}${s&&s.c===i?(s.dir>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>${
+  const thc=([c,i],rs)=>`<th class="${c.t&&c.t!=='txt'?'n':''}${c.g?' gsub':''}" data-c="${i}"${rs?' rowspan="2"':''}>${c.h}${s&&s.c===i?(s.dir>0?' ▲':' ▼'):''}</th>`;
+  let head;
+  if(vis.some(([c])=>c.g)){let r1='',k=0;while(k<vis.length){const c=vis[k][0];if(!c.g){r1+=thc(vis[k],true);k++}else{let n=0;while(k+n<vis.length&&vis[k+n][0].g===c.g)n++;r1+=`<th class="grp" colspan="${n}">${c.g}</th>`;k+=n}}
+    head=`<tr>${r1}</tr><tr>${vis.filter(([c])=>c.g).map(v=>thc(v,false)).join('')}</tr>`}
+  else head=`<tr>${vis.map(v=>thc(v,false)).join('')}</tr>`;
+  const h=`<div class="tw"><table data-id="${id}"><thead>${head}</thead><tbody>${
     data.map((x,i)=>`<tr>${vis.map(([c])=>`<td class="${c.cls||''} ${c.t&&c.t!=='txt'?'n':''}">${c.html?c.html(x,i):fmt(c.v(x),c.t)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${vis.length}" style="text-align:center;color:var(--mut);padding:24px">Sin datos para estos filtros</td></tr>`}</tbody></table></div>`;
   EXP[id]={cols,data};
   return h;
@@ -246,6 +253,26 @@ function perLabel(){const m=perMes();return st.per==='ACTUAL'?`${MES_LARGO[m]} $
 function filtLabel(){const f=[st.dis,st.spv&&'SPV '+st.spv,st.edv&&'EDV '+st.edv].filter(Boolean);return f.length?' · '+f.join(' · '):''}
 const isAct=()=>st.per==='ACTUAL';
 
+const PILS=[['FRIO','Frío'],['PRECIO','Precio'],['DISPONIBILIDAD','Dispo']];
+function distriTable(){
+  const L=filt(build(perRows()),true), D={};L.forEach(x=>(D[x.d]=D[x.d]||[]).push(x));
+  const useT=tasks&&tasks.rows&&tasks.rows.length&&tasks.mes===perMes();
+  const TP={};if(useT)tasks.rows.forEach(r=>{const o=((TP[r[0]]=TP[r[0]]||{})[r[1]]=TP[r[0]]?.[r[1]]||{e:0,v:0});o.e+=r[4];o.v+=r[4]*r[7]});
+  const tp=(d,p)=>{const o=TP[d]&&TP[d][p];return o&&o.e?o.v/o.e:null};
+  const rows=Object.keys(D).map(d=>({d,...aggr(D[d]),pil:Object.fromEntries(PILS.map(([k])=>[k,tp(d,k)]))}));
+  const tot={d:'TOTAL CUYO',...aggr(L),pil:{},_tot:1};
+  PILS.forEach(([k])=>{let e=0,v=0;Object.keys(D).forEach(d=>{const o=TP[d]&&TP[d][k];if(o){e+=o.e;v+=o.v}});tot.pil[k]=e?v/e:null});
+  const pc=v=>v==null?'<span style="color:#c5d3de">—</span>':`<span style="display:inline-block;min-width:58px;text-align:center;border-radius:7px;padding:3px 6px;font-weight:800;${grad(v)}">${pct(v)}</span>`;
+  const cols=[{h:'#',v:x=>x._tot?null:x._rk,html:x=>x._tot?'':posH(x),t:'int'},{h:'Distribuidor',v:x=>x.d,cls:'nm'},
+    {h:'% Validadas',v:x=>x.pv,t:'pct',html:x=>barH(x.pv)},{h:'# Enviadas',v:x=>x.env,t:'int'},{h:'% Justificadas',v:x=>x.pj,t:'pct'},
+    ...PILS.map(([k,l])=>({h:l,g:'VALIDADAS POR PILAR',v:x=>x.pil[k],t:'pct',html:x=>pc(x.pil[k])}))];
+  let html=table('t_DIS',cols,rows,{c:2,dir:-1});
+  EXP['t_DIS'].data=[...EXP['t_DIS'].data,tot];
+  const totRow=`<tr class="tot">${cols.map(c=>`<td class="${c.t&&c.t!=='txt'?'n':''}">${c.html?c.html(tot):fmt(c.v(tot),c.t)}</td>`).join('')}</tr>`;
+  html=html.replace('</tbody>',totRow+'</tbody>');
+  const note=useT?`Pilares: export de tareas (carga ${esc(tasks.fecha)}), que en Power BI tiene otros filtros que el de promotores, así que no van a sumar igual que el % total. 🟢 80%+ · 🟡 70–80% · 🔴 &lt;70%`:`Para ver los pilares, cargá el export de <b>tareas</b> de ${MES_LARGO[perMes()]} con Cargar base.`;
+  return `<div class="box snap" style="margin-bottom:14px">${SNAP('Distribuidores')}<h4>🏢 Resultado por distribuidor</h4>${html}<div class="note">${note}</div></div>`;
+}
 function pRES(){
   const all=build(perRows()), L=filt(all,true), A=aggr(L), t=tgt();
   const pm=prevMesOf(perMes()), PA=pm?aggr(filt(build(HIST[pm]),true)):null;
@@ -262,6 +289,7 @@ function pRES(){
    <div class="kpi"><small>% Justificadas</small><b>${pct(A.pj)}</b><small>${nf0.format(A.just)} justificadas</small></div>
    <div class="kpi"><small>PV Estrella</small><b>${nE} <span style="font-size:15px;color:var(--mut)">/ ${L.length}</span></b><small>promotores &gt;90%</small></div>
   </div></div>`;
+  h+=distriTable();
   h+=`<div class="box chart snap" style="margin-bottom:14px">${SNAP('Evolucion')}<h4>Evolución % validadas ${ANIO} <span style="font-size:11px;color:var(--mut);text-transform:none;font-weight:700">· pasá el mouse por cada mes</span></h4>${lineChart(series,isAct()?t:null)}<div class="tip" id="tip"></div></div>`;
   h+=`<div class="grid2">`;
   ROLES.forEach(R=>{
@@ -632,7 +660,7 @@ function readFile(f){
 /* ---------- exportar ---------- */
 function sheetOf(id){
   const {cols:C0,data}=EXP[id];const cols=C0.filter(c=>!c.noX);
-  const aoa=[cols.map(c=>c.h)];
+  const aoa=[cols.map(c=>c.g?c.g+' · '+c.h:c.h)];
   data.forEach(x=>aoa.push(cols.map(c=>{let v=c.v(x);if(v==null||v===''||(typeof v==='number'&&isNaN(v)))return '';if(c.t==='pct'||c.t==='pp')return{t:'n',v:+v,z:'0.0%'};return v})));
   const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=cols.map(c=>({wch:Math.max(8,c.h.length+2,c.t?10:22)}));return ws;
 }
@@ -641,9 +669,9 @@ function dlXls(id){if(typeof XLSX==='undefined')return toast('Sin conexión para
 $('bAll').onclick=()=>{
   if(typeof XLSX==='undefined')return toast('Sin conexión para exportar');
   const keep=st.tab,keepCl=st.cl,wb=XLSX.utils.book_new();
-  const names={t_KT:'K+T',t_AS:'AS',t_MER:'MERCHAND',t_SPV:'SPV',t_SPVY:'SPV YTD',t_EDV:'EDV',t_EDVY:'EDV YTD',t_JUS:'JUSTIFICACION',t_CRE:'CRECIMIENTO',t_CLU:'CLUSTER DIN',t_TAR:'TAREAS RANKING',t_TARD:'TAREAS x DISTRI',t_CLL:'CLUSTER',t_HIS:'HISTORICO YTD'};
+  const names={t_DIS:'DISTRIBUIDORES',t_KT:'K+T',t_AS:'AS',t_MER:'MERCHAND',t_SPV:'SPV',t_SPVY:'SPV YTD',t_EDV:'EDV',t_EDVY:'EDV YTD',t_JUS:'JUSTIFICACION',t_CRE:'CRECIMIENTO',t_CLU:'CLUSTER DIN',t_TAR:'TAREAS RANKING',t_TARD:'TAREAS x DISTRI',t_CLL:'CLUSTER',t_HIS:'HISTORICO YTD'};
   st.cl='';
-  TABS.slice(1).forEach(([k])=>{st.tab=k;st.sort=null;EXP={};$('panel').innerHTML=TABS.find(x=>x[0]===k)[2]();Object.keys(EXP).sort((x,y)=>x.length-y.length).forEach(id=>{if(names[id])XLSX.utils.book_append_sheet(wb,sheetOf(id),names[id])})});
+  TABS.forEach(([k])=>{st.tab=k;st.sort=null;EXP={};$('panel').innerHTML=TABS.find(x=>x[0]===k)[2]();Object.keys(EXP).sort((x,y)=>x.length-y.length).forEach(id=>{if(names[id])XLSX.utils.book_append_sheet(wb,sheetOf(id),names[id])})});
   st.tab=keep;st.cl=keepCl;render();XLSX.writeFile(wb,fname()+'.xlsx');
 };
 const SNAP=n=>`<button class="snapb" data-n="${n}" onclick="snapEl(this)">📷 PNG</button>`;
